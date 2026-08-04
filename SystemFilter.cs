@@ -54,8 +54,8 @@ namespace SystemFilter
 
             explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Loopback, 8000, true);
             
-            // Register event handler directly on the proxy server for web traffic inspection
-            proxyServer.BeforeRequest += OnBeforeRequest;
+            // Register event handler with correct async task signature
+            proxyServer.BeforeRequest += OnRequest;
 
             proxyServer.AddEndPoint(explicitEndPoint);
             proxyServer.SetAsSystemHttpProxy(explicitEndPoint);
@@ -64,7 +64,7 @@ namespace SystemFilter
             proxyServer.Start();
         }
 
-        private async Task OnBeforeRequest(object? sender, SessionEventArgs e)
+        private async Task OnRequest(object sender, SessionEventArgs e)
         {
             string url = e.HttpClient.Request.RequestUri.AbsoluteUri.ToLower();
 
