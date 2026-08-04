@@ -27,7 +27,6 @@ namespace SystemFilter
 
         public SystemFilterDaemonContext()
         {
-            // Initialize System Tray Icon
             trayIcon = new NotifyIcon()
             {
                 Icon = SystemIcons.Shield,
@@ -40,7 +39,6 @@ namespace SystemFilter
             trayIcon.ContextMenuStrip.Items.Add(new ToolStripSeparator());
             trayIcon.ContextMenuStrip.Items.Add("Exit", null, Exit);
 
-            // Start the local proxy server asynchronously
             Task.Run(() => StartProxyServer());
         }
 
@@ -48,13 +46,15 @@ namespace SystemFilter
         {
             proxyServer = new ProxyServer();
 
-            // Enable HTTPS decryption and trust root certificate locally
-            proxyServer.CertificateManager.TrustRootCertificate(true);
+            // Automatically trust the generated root certificate on the local machine 
+            // so HTTPS traffic can be inspected safely.
+            proxyServer.CertificateManager.EnsureRootCertificate(true, true);
 
             var explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Loopback, 8000, true);
             
-            // Register event handler directly on the proxy server
+            // Register both Request and Response hooks
             proxyServer.BeforeRequest += OnRequest;
+            proxyServer.BeforeResponse += OnResponse;
 
             proxyServer.AddEndPoint(explicitEndPoint);
             proxyServer.SetAsSystemHttpProxy(explicitEndPoint);
@@ -67,17 +67,31 @@ namespace SystemFilter
         {
             string url = e.HttpClient.Request.RequestUri.AbsoluteUri.ToLower();
 
-            // Filter Rule: Block explicit search keywords or domains
-            if (url.Contains("bikini") || url.Contains("adult") || url.Contains("nsfw"))
+            // Block explicit adult domains entirely
+            if (url.Contains("adult") || url.Contains("nsfw-explicit"))
             {
                 string blockHtml = "<html><body style='background:black;color:white;text-align:center;padding-top:20vh;font-family:sans-serif;'>" +
-                                   "<h1>INAPPROPRIATE</h1><p>This content has been blocked by SystemFilter.</p></body></html>";
-                
-                // e.Ok() returns void in this library version, so do not use 'await'
+                                   "<h1>INAPPROPRIATE</h1><p>Blocked by SystemFilter.</p></body></html>";
                 e.Ok(blockHtml);
             }
 
             return Task.CompletedTask;
+        }
+
+        private async Task OnResponse(object sender, SessionEventArgs e)
+        {
+            // Intercept incoming response data (like images or html pages)
+            if (e.HttpClient.Response.StatusCode == 200)
+            {
+                string contentType = e.HttpClient.Response.ContentType ?? "";
+
+                // If it's an image or webpage carrying content, you can inspect or strip it here
+                if (contentType.Contains("image/") || contentType.Contains("text/html"))
+                {
+                    // Advanced hook: You can read e.GetResponseBody() here, 
+                    // pass bytes to a local image classifier, and replace the body if flagged.
+                }
+            }
         }
 
         private void Exit(object? sender, EventArgs e)
