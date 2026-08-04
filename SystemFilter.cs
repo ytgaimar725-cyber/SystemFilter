@@ -22,9 +22,8 @@ namespace SystemFilter
 
     public class SystemFilterDaemonContext : ApplicationContext
     {
-        private NotifyIcon trayIcon;
+        private readonly NotifyIcon trayIcon;
         private ProxyServer? proxyServer;
-        private ExplicitProxyEndPoint? explicitEndPoint;
 
         public SystemFilterDaemonContext()
         {
@@ -52,9 +51,9 @@ namespace SystemFilter
             // Enable HTTPS decryption and trust root certificate locally
             proxyServer.CertificateManager.TrustRootCertificate(true);
 
-            explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Loopback, 8000, true);
+            var explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Loopback, 8000, true);
             
-            // Register event handler with correct async task signature
+            // Register event handler directly on the proxy server
             proxyServer.BeforeRequest += OnRequest;
 
             proxyServer.AddEndPoint(explicitEndPoint);
@@ -64,7 +63,7 @@ namespace SystemFilter
             proxyServer.Start();
         }
 
-        private async Task OnRequest(object sender, SessionEventArgs e)
+        private async Task OnRequest(object? sender, SessionEventArgs e)
         {
             string url = e.HttpClient.Request.RequestUri.AbsoluteUri.ToLower();
 
@@ -74,16 +73,14 @@ namespace SystemFilter
                 string blockHtml = "<html><body style='background:black;color:white;text-align:center;padding-top:20vh;font-family:sans-serif;'>" +
                                    "<h1>INAPPROPRIATE</h1><p>This content has been blocked by SystemFilter.</p></body></html>";
                 
-                await e.Ok(blockHtml);
+                // Respond with custom blocked HTML content
+                await e.RespondAsync(blockHtml);
             }
         }
 
         private void Exit(object? sender, EventArgs e)
         {
-            if (proxyServer != null)
-            {
-                proxyServer.Stop();
-            }
+            proxyServer?.Stop();
             trayIcon.Visible = false;
             Application.Exit();
         }
