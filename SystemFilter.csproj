@@ -9,4 +9,8 @@
     <AssemblyName>SystemFilter</AssemblyName>
   </PropertyGroup>
 
+  <ItemGroup>
+    <PackageReference Include="Titanium.Web.Proxy" Version="3.2.3" />
+  </ItemGroup>
+
 </Project>
