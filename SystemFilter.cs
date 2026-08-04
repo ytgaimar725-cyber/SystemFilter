@@ -1,7 +1,11 @@
 using System;
 using System.Drawing;
-using System.Threading;
+using System.Net;
+using System.Threading.Tasks;
 using System.Windows.Forms;
+using Titanium.Web.Proxy;
+using Titanium.Web.Proxy.EventArguments;
+using Titanium.Web.Proxy.Models;
 
 namespace SystemFilter
 {
@@ -12,8 +16,6 @@ namespace SystemFilter
         {
             Application.EnableVisualStyles();
             Application.SetCompatibleTextRenderingDefault(false);
-            
-            // Runs silently as a background system tray application
             Application.Run(new SystemFilterDaemonContext());
         }
     }
@@ -21,48 +23,68 @@ namespace SystemFilter
     public class SystemFilterDaemonContext : ApplicationContext
     {
         private NotifyIcon trayIcon;
-        private Thread backgroundWorkerThread;
-        private bool isRunning = true;
+        private ProxyServer proxyServer;
+        private ExplicitProxyEndPoint explicitEndPoint;
 
         public SystemFilterDaemonContext()
         {
             // Initialize System Tray Icon
             trayIcon = new NotifyIcon()
             {
-                Icon = SystemIcons.Shield, 
+                Icon = SystemIcons.Shield,
                 ContextMenuStrip = new ContextMenuStrip(),
                 Visible = true,
-                Text = "SystemFilter: Active"
+                Text = "SystemFilter: Protecting"
             };
 
-            // Build Tray Context Menu
-            trayIcon.ContextMenuStrip.Items.Add("SystemFilter - Protecting", null, (s, e) => { }).Enabled = false;
+            trayIcon.ContextMenuStrip.Items.Add("SystemFilter - Active Proxy", null, (s, e) => { }).Enabled = false;
             trayIcon.ContextMenuStrip.Items.Add(new ToolStripSeparator());
             trayIcon.ContextMenuStrip.Items.Add("Exit", null, Exit);
 
-            // Start the background monitoring worker thread
-            backgroundWorkerThread = new Thread(RunBackgroundFilteringLoop)
-            {
-                IsBackground = true
-            };
-            backgroundWorkerThread.Start();
+            // Start the local proxy server asynchronously
+            Task.Run(() => StartProxyServer());
         }
 
-        private void RunBackgroundFilteringLoop()
+        private void StartProxyServer()
         {
-            // This loop runs continuously in the background.
-            // You can implement local proxy hooks, screen/image scraping coordination, 
-            // or API communication here.
-            while (isRunning)
+            proxyServer = new ProxyServer();
+
+            // Enable HTTPS decryption and trust root certificate locally so it can inspect secure traffic
+            proxyServer.CertificateManager.TrustRootCertificate(true);
+
+            explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Loopback, 8000, true);
+            
+            // Register event handler to analyze web traffic before it loads
+            explicitEndPoint.BeforeRequest += OnBeforeRequest;
+
+            proxyServer.AddEndPoint(explicitEndPoint);
+            proxyServer.SetAsSystemHttpProxy(explicitEndPoint);
+            proxyServer.SetAsSystemHttpsProxy(explicitEndPoint);
+
+            proxyServer.Start();
+        }
+
+        private async Task OnBeforeRequest(object sender, SessionEventArgs e)
+        {
+            string url = e.HttpClient.Request.RequestUri.AbsoluteUri.ToLower();
+
+            // Example Filter Rule: Block explicit search keywords or domains
+            if (url.Contains("bikini") || url.Contains("adult") || url.Contains("nsfw"))
             {
-                // Background scan cycle placeholder
-                Thread.Sleep(5000); 
+                // Respond with a custom text block page instead of loading the content
+                string blockHtml = "<html><body style='background:black;color:white;text-align:center;padding-top:20vh;font-family:sans-serif;'>" +
+                                   "<h1>INAPPROPRIATE</h1><p>This content has been blocked by SystemFilter.</p></body></html>";
+                
+                await e.OkResponse(blockHtml);
             }
         }
 
         private void Exit(object sender, EventArgs e)
         {
-            isRunning = false;
+            if (proxyServer != null)
+            {
+                proxyServer.Stop();
+            }
             trayIcon.Visible = false;
             Application.Exit();
         }
