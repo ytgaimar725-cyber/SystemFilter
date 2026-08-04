@@ -23,8 +23,8 @@ namespace SystemFilter
     public class SystemFilterDaemonContext : ApplicationContext
     {
         private NotifyIcon trayIcon;
-        private ProxyServer proxyServer;
-        private ExplicitProxyEndPoint explicitEndPoint;
+        private ProxyServer? proxyServer;
+        private ExplicitProxyEndPoint? explicitEndPoint;
 
         public SystemFilterDaemonContext()
         {
@@ -49,13 +49,13 @@ namespace SystemFilter
         {
             proxyServer = new ProxyServer();
 
-            // Enable HTTPS decryption and trust root certificate locally so it can inspect secure traffic
+            // Enable HTTPS decryption and trust root certificate locally
             proxyServer.CertificateManager.TrustRootCertificate(true);
 
             explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Loopback, 8000, true);
             
-            // Register event handler to analyze web traffic before it loads
-            explicitEndPoint.BeforeRequest += OnBeforeRequest;
+            // Register event handler directly on the proxy server for web traffic inspection
+            proxyServer.BeforeRequest += OnBeforeRequest;
 
             proxyServer.AddEndPoint(explicitEndPoint);
             proxyServer.SetAsSystemHttpProxy(explicitEndPoint);
@@ -64,22 +64,21 @@ namespace SystemFilter
             proxyServer.Start();
         }
 
-        private async Task OnBeforeRequest(object sender, SessionEventArgs e)
+        private async Task OnBeforeRequest(object? sender, SessionEventArgs e)
         {
             string url = e.HttpClient.Request.RequestUri.AbsoluteUri.ToLower();
 
-            // Example Filter Rule: Block explicit search keywords or domains
+            // Filter Rule: Block explicit search keywords or domains
             if (url.Contains("bikini") || url.Contains("adult") || url.Contains("nsfw"))
             {
-                // Respond with a custom text block page instead of loading the content
                 string blockHtml = "<html><body style='background:black;color:white;text-align:center;padding-top:20vh;font-family:sans-serif;'>" +
                                    "<h1>INAPPROPRIATE</h1><p>This content has been blocked by SystemFilter.</p></body></html>";
                 
-                await e.OkResponse(blockHtml);
+                await e.Ok(blockHtml);
             }
         }
 
-        private void Exit(object sender, EventArgs e)
+        private void Exit(object? sender, EventArgs e)
         {
             if (proxyServer != null)
             {
