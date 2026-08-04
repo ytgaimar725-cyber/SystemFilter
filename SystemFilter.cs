@@ -36,7 +36,7 @@ namespace SystemFilter
                 Text = "SystemFilter: Protecting"
             };
 
-            trayIcon.ContextMenuStrip.Items.Add("SystemFilter - Active Proxy", null, (s, e) => { }).Enabled = false;
+            trayIcon.ContextMenuStrip.Items.Add("SystemFilter - Active Proxy", null, (s, ev) => { }).Enabled = false;
             trayIcon.ContextMenuStrip.Items.Add(new ToolStripSeparator());
             trayIcon.ContextMenuStrip.Items.Add("Exit", null, Exit);
 
@@ -63,7 +63,7 @@ namespace SystemFilter
             proxyServer.Start();
         }
 
-        private async Task OnRequest(object? sender, SessionEventArgs e)
+        private Task OnRequest(object sender, SessionEventArgs e)
         {
             string url = e.HttpClient.Request.RequestUri.AbsoluteUri.ToLower();
 
@@ -73,9 +73,11 @@ namespace SystemFilter
                 string blockHtml = "<html><body style='background:black;color:white;text-align:center;padding-top:20vh;font-family:sans-serif;'>" +
                                    "<h1>INAPPROPRIATE</h1><p>This content has been blocked by SystemFilter.</p></body></html>";
                 
-                // Use e.Ok() to supply custom block content back to the browser
-                await e.Ok(blockHtml);
+                // e.Ok() returns void in this library version, so do not use 'await'
+                e.Ok(blockHtml);
             }
+
+            return Task.CompletedTask;
         }
 
         private void Exit(object? sender, EventArgs e)
