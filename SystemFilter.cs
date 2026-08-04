@@ -73,8 +73,8 @@ namespace SystemFilter
                 string blockHtml = "<html><body style='background:black;color:white;text-align:center;padding-top:20vh;font-family:sans-serif;'>" +
                                    "<h1>INAPPROPRIATE</h1><p>This content has been blocked by SystemFilter.</p></body></html>";
                 
-                // Respond with custom blocked HTML content
-                await e.RespondAsync(blockHtml);
+                // Use e.Ok() to supply custom block content back to the browser
+                await e.Ok(blockHtml);
             }
         }
 
