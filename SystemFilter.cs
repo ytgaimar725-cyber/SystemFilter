@@ -32,10 +32,10 @@ namespace SystemFilter
                 Icon = SystemIcons.Shield,
                 ContextMenuStrip = new ContextMenuStrip(),
                 Visible = true,
-                Text = "SystemFilter: Protecting"
+                Text = "SystemFilter: Active & Protecting"
             };
 
-            trayIcon.ContextMenuStrip.Items.Add("SystemFilter - Active Proxy", null, (s, ev) => { }).Enabled = false;
+            trayIcon.ContextMenuStrip.Items.Add("SystemFilter - Running", null, (s, ev) => { }).Enabled = false;
             trayIcon.ContextMenuStrip.Items.Add(new ToolStripSeparator());
             trayIcon.ContextMenuStrip.Items.Add("Exit", null, Exit);
 
@@ -46,15 +46,12 @@ namespace SystemFilter
         {
             proxyServer = new ProxyServer();
 
-            // Automatically trust the generated root certificate on the local machine 
-            // so HTTPS traffic can be inspected safely.
+            // Ensure local root certificate is trusted for HTTPS deep inspection
             proxyServer.CertificateManager.EnsureRootCertificate(true, true);
 
             var explicitEndPoint = new ExplicitProxyEndPoint(IPAddress.Loopback, 8000, true);
             
-            // Register both Request and Response hooks
             proxyServer.BeforeRequest += OnRequest;
-            proxyServer.BeforeResponse += OnResponse;
 
             proxyServer.AddEndPoint(explicitEndPoint);
             proxyServer.SetAsSystemHttpProxy(explicitEndPoint);
@@ -65,33 +62,44 @@ namespace SystemFilter
 
         private Task OnRequest(object sender, SessionEventArgs e)
         {
-            string url = e.HttpClient.Request.RequestUri.AbsoluteUri.ToLower();
+            string host = e.HttpClient.Request.RequestUri.Host.ToLower();
+            string fullUrl = e.HttpClient.Request.RequestUri.AbsoluteUri.ToLower();
 
-            // Block explicit adult domains entirely
-            if (url.Contains("adult") || url.Contains("nsfw-explicit"))
+            // 1. Enforce Strict SafeSearch headers for Google and Bing to block entire explicit media assortments
+            if (host.Contains("google."))
             {
-                string blockHtml = "<html><body style='background:black;color:white;text-align:center;padding-top:20vh;font-family:sans-serif;'>" +
-                                   "<h1>INAPPROPRIATE</h1><p>Blocked by SystemFilter.</p></body></html>";
+                // Force safe=active parameter on Google searches
+                if (!fullUrl.Contains("safe=active"))
+                {
+                    string newUrl = fullUrl.Contains("?") ? fullUrl + "&safe=active" : fullUrl + "?safe=active";
+                    e.HttpClient.Request.RequestUri = new Uri(newUrl);
+                }
+            }
+            else if (host.Contains("bing.com"))
+            {
+                // Force SafeSearch strict mode via header
+                e.HttpClient.Request.HeaderFields.Remove("X-MSEdge-ClientID");
+                e.HttpClient.Request.Headers.AddHeader("X-Search-SafeSearch", "Strict");
+            }
+            else if (host.Contains("youtube.com") || host.Contains("youtu.be"))
+            {
+                // Enforce YouTube Restricted Mode header
+                e.HttpClient.Request.Headers.AddHeader("YouTube-Restriction", "Strict");
+            }
+
+            // 2. Block known major adult domains completely
+            if (host.Contains("pornhub") || host.Contains("xvideos") || host.Contains("xhamster") || host.Contains("redtube") || host.Contains("onlyfans"))
+            {
+                string blockHtml = "<html><head><title>Blocked by SystemFilter</title></head>" +
+                                   "<body style='background:#111;color:#ff4444;text-align:center;padding-top:25vh;font-family:Arial,sans-serif;'>" +
+                                   "<h1 style='font-size:3rem;margin-bottom:10px;'>INAPPROPRIATE</h1>" +
+                                   "<p style='color:#ccc;font-size:1.2rem;'>This content has been blocked by your custom SystemFilter.</p>" +
+                                   "</body></html>";
+                
                 e.Ok(blockHtml);
             }
 
             return Task.CompletedTask;
-        }
-
-        private async Task OnResponse(object sender, SessionEventArgs e)
-        {
-            // Intercept incoming response data (like images or html pages)
-            if (e.HttpClient.Response.StatusCode == 200)
-            {
-                string contentType = e.HttpClient.Response.ContentType ?? "";
-
-                // If it's an image or webpage carrying content, you can inspect or strip it here
-                if (contentType.Contains("image/") || contentType.Contains("text/html"))
-                {
-                    // Advanced hook: You can read e.GetResponseBody() here, 
-                    // pass bytes to a local image classifier, and replace the body if flagged.
-                }
-            }
         }
 
         private void Exit(object? sender, EventArgs e)
